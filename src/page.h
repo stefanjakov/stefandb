@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 struct ItemIdData
 {
@@ -75,28 +76,7 @@ class Page
         _write_uint16(destination + 2, lp_len);
     }
 
-  public:
-    Page()
-    {
-        _init_header();
-    }
-
-    uint16_t get_pd_lower() const
-    {
-        return _read_uint16(OFFSET_PD_LOWER);
-    }
-
-    uint16_t get_pd_upper() const
-    {
-        return _read_uint16(OFFSET_PD_UPPER);
-    }
-
-    uint16_t get_pd_special() const
-    {
-        return _read_uint16(OFFSET_PD_SPECIAL);
-    }
-
-    bool add_to_slot_arr(uint16_t lp_off, uint16_t lp_len)
+    bool _add_to_slot_arr(uint16_t lp_off, uint16_t lp_len)
     {
         uint16_t pd_lower  = get_pd_lower();
         uint16_t pd_upper  = get_pd_upper();
@@ -121,7 +101,75 @@ class Page
 
         return true;
     }
-    // add record
+
+  public:
+    Page()
+    {
+        _init_header();
+    }
+
+    uint16_t get_pd_lower() const
+    {
+        return _read_uint16(OFFSET_PD_LOWER);
+    }
+
+    uint16_t get_pd_upper() const
+    {
+        return _read_uint16(OFFSET_PD_UPPER);
+    }
+
+    uint16_t get_pd_special() const
+    {
+        return _read_uint16(OFFSET_PD_SPECIAL);
+    }
+
+    bool add_record(std::byte *input, size_t input_len)
+    {
+        // TODO: way better error handling
+        if (input == nullptr || input_len == 0)
+        {
+            return false;
+        }
+
+        uint16_t pd_upper     = get_pd_upper();
+        uint16_t new_pd_upper = pd_upper - input_len;
+
+        if (!_add_to_slot_arr(new_pd_upper, input_len))
+        {
+            return false;
+        }
+
+        _write_uint16(OFFSET_PD_UPPER, new_pd_upper);
+        std::memcpy(_data + new_pd_upper, input, input_len);
+
+        return true;
+    }
+
+    std::pair<const std::byte *, uint16_t> get_record(size_t slot_idx) const
+    {
+        uint16_t pd_lower  = get_pd_lower();
+        size_t   slot_size = sizeof(ItemIdData);
+        size_t   slot_count =
+            (static_cast<size_t>(pd_lower) - HEADER_SIZE) / slot_size;
+
+        // checking if invalid slot
+        if (slot_idx >= slot_count)
+        {
+            return {nullptr, 0};
+        }
+
+        uint16_t lp_off =
+            _read_uint16(HEADER_SIZE + (sizeof(ItemIdData) * slot_idx));
+        uint16_t lp_len =
+            _read_uint16(HEADER_SIZE + (sizeof(ItemIdData) * slot_idx) + 2);
+
+        if (lp_len == 0)
+        {
+            return {nullptr, 0};
+        }
+
+        return {_data + lp_off, lp_len};
+    }
     // delete record
 };
 
